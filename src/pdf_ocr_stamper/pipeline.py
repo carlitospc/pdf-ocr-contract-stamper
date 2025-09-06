@@ -198,6 +198,11 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                     else:
                         pages = [1]
 
+                    # >>> ADD: blindaje – nunca iterar None/[]; usar última página (1-based)
+                    if not pages:
+                        pages = [page_count]
+                    # >>> END ADD
+
                 except Exception as e:
                     _append_error(error_rows, pdf_path.name, "resolve_pages", e)
                     continue
