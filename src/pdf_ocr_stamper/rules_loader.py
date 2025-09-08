@@ -11,6 +11,10 @@ def load_rules(path: str | None):
     data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     data.setdefault("defaults", {})
     data.setdefault("rules", [])
+    
+    data["defaults"].setdefault("anchor_occurrence", 1)                 # 1 = primer hallazgo
+    data["defaults"].setdefault("anchor_occurrence_scope", "document")  # "document" | "page"
+    
     return data
 
 def pick_rule_for(filename: str, rules_cfg: dict) -> dict | None:

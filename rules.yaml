@@ -7,13 +7,17 @@ defaults:
   search_last_pages: 3
 
 rules:
-  - match: "*contrato*.pdf"
+  - name: contratos
+    match: "*contrato*.pdf"
     anchors:
-      - regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+      - id: palabra_1
+        regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+        occurrence: 1 
         dx: 0
         dy: -80
         align: "below_center"
-      - regex: "PALABRA CLAVE"
+      - id: palabra_2
+        regex: "PALABRA CLAVE"
         dx: 0
         dy: 1
         align: "below_center"
@@ -26,32 +30,17 @@ rules:
       margin_x: "4%"
       margin_y: "6%"
 
-  - match: "*vinculacion*.pdf"
+  - name: modificaciones
+    match: "MODIFICACI[OÓ]N*.pdf"
     anchors:
-      - regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+      - id: palabra_3
+        regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+        occurrence: 2
         dx: 0
         dy: -80
         align: "below_center"
-      - regex: "PALABRA CLAVE"
-        dx: 0
-        dy: 1
-        align: "below_center"
-    line_detection:
-      enabled: true
-      min_width: "40%"
-      dy_above_line: 10
-    fallback:
-      position: "bottom_right"
-      margin_x: "4%"
-      margin_y: "6%"
-
-  - match: "*actualizacion*.pdf"
-    anchors:
-      - regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
-        dx: 0
-        dy: -80
-        align: "below_center"
-      - regex: "PALABRA CLAVE"
+      - id: palabra_4
+        regex: "PALABRA CLAVE"
         dx: 0
         dy: 1
         align: "below_center"
@@ -65,13 +54,17 @@ rules:
       margin_y: "6%"
   
   # catch-all SIEMPRE al final
-  - match: "*.pdf"
+  - name: default
+    match: "*.pdf"
     anchors:
-      - regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+      - id: palabra_5
+        regex: "VICERRECTOR\\s+ACAD[ÉE]MICO"
+        occurrence: 1
         dx: 0
         dy: -80
         align: "below_center"
-      - regex: "PALABRA CLAVE"
+      - id: palabra_6
+        regex: "PALABRA CLAVE"
         dx: 0
         dy: 1
         align: "below_center"

@@ -31,16 +31,30 @@ def _should_flag(match_source: str) -> bool:
         _MatchSource.NO_RULES_DEFAULT,
     }
 
+def _anchor_fallback_id(anchor: dict) -> str:
+    """ID de respaldo para logs cuando el YAML no trae 'id' en el ancla."""
+    rgx = (anchor or {}).get("regex", "")
+    occ = (anchor or {}).get("occurrence", 1)
+    return f"regex={rgx}|occ={occ}"
+
 def _write_unmatched_row(report_path: Path, filename: str, match_source: str,
-                         rule_name: str, reason: str, pages_affected: int, output_path: Path):
-    header = ["filename", "match_source", "rule_name", "reason", "pages_affected", "output_path"]
+                         rule_name: str, rule_match: str, reason: str, pages_affected: int, output_path: Path):
+    header = ["filename", "match_source", "rule_name", "rule_match", "reason", "pages_affected", "output_path"]
     file_exists = report_path.exists()
     report_path.parent.mkdir(parents=True, exist_ok=True)
     with report_path.open("a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if not file_exists:
             w.writerow(header)
-        w.writerow([filename, match_source, rule_name or "", reason or "", pages_affected or "", str(output_path)])
+        w.writerow([
+            filename,
+            match_source,
+            rule_name or "",
+            rule_match or "",
+            reason or "",
+            pages_affected or "",
+            str(output_path)
+        ])
 # >>> END ADD
 
 def _calc_sig_size(img_w, img_h, width, height, scale, keep_aspect):
@@ -162,7 +176,6 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
             name_l = pdf_path.name.lower()
             rows = manifest.get(name_l, []) or manifest.get("*", []) or manifest.get("__default__", []) or [dict()]
 
-
             # >>> ADD: indicadores para decidir match_source al final
             had_rule = bool(rule)
             had_manifest_rows = manifest.get(pdf_path.name.lower(), None) not in (None, [])
@@ -247,6 +260,9 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                         # 1) Anchor por texto
                         try:
                             anchor_list = (rule or {}).get("anchors") or defaults_rule.get("anchors")
+                            # Variables para log de ancla (llenar solo si se usa)
+                            anchor_id = anchor_regex = ""
+                            anchor_occurrence = ""
                             if anchor_list:
                                 found = find_anchor_bbox(page, anchor_list)
                                 if found:
@@ -254,8 +270,14 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                                     dx = anchor_rule.get("dx", 0)
                                     dy = anchor_rule.get("dy", 0)
                                     align = anchor_rule.get("align", "below_left")
+
+                                    # Metadatos de ancla para logs
+                                    anchor_id = anchor_rule.get("id") or _anchor_fallback_id(anchor_rule)
+                                    anchor_regex = anchor_rule.get("regex", "")
+                                    anchor_occurrence = anchor_rule.get("occurrence", 1)
+
                                     place_x, place_y = compute_pos_from_anchor(bbox, align, dx, dy, sig_w, sig_h)
-                                    strategy_used = f"anchor:{anchor_rule.get('regex')}"
+                                    strategy_used = f"anchor:{anchor_id}"
                         except Exception as e:
                             _append_error(error_rows, pdf_path.name, f"anchor_page_{p1}", e)
 
@@ -288,7 +310,6 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                                     strategy_used = f"relative:{position}"
                             except Exception as e:
                                 _append_error(error_rows, pdf_path.name, f"relative_pos_page_{p1}", e)
-
 
                         # 4) Absoluto
                         if place_x is None:
@@ -350,7 +371,8 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                                 _append_error(error_rows, pdf_path.name, f"insert_image_page_{p1}", e)
                                 continue
 
-                        placement_rows.append({
+                        # >>> ADD: armar fila enriquecida para placement_log
+                        row_base = {
                             "file": pdf_path.name,
                             "page": p1,
                             "strategy": strategy_used,
@@ -358,8 +380,21 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                             "y": round(place_y, 2),
                             "w": round(sig_w, 2),
                             "h": round(sig_h, 2),
-                            "rotation": rotation
-                        })
+                            "rotation": rotation,
+                            "rule_name": (rule or {}).get("name") if isinstance(rule, dict) else "",
+                            "rule_match": (rule or {}).get("match") if isinstance(rule, dict) else "",
+                            "anchor_id": "",
+                            "anchor_regex": "",
+                            "anchor_occurrence": ""
+                        }
+
+                        if strategy_used and strategy_used.startswith("anchor:"):
+                            row_base["anchor_id"] = anchor_id if 'anchor_id' in locals() else ""
+                            row_base["anchor_regex"] = anchor_regex if 'anchor_regex' in locals() else ""
+                            row_base["anchor_occurrence"] = anchor_occurrence if 'anchor_occurrence' in locals() else ""
+
+                        placement_rows.append(row_base)
+                        # >>> END ADD
 
                         if placed_on_this_row:
                             break
@@ -408,6 +443,7 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
                             filename=pdf_path.name,
                             match_source=match_source,
                             rule_name=(rule or {}).get("name") if isinstance(rule, dict) else "",
+                            rule_match=(rule or {}).get("match") if isinstance(rule, dict) else "",
                             reason=reason,
                             pages_affected=pages_affected,
                             output_path=final_path
@@ -423,10 +459,16 @@ def process_batch(cfg: dict, auto_confirm: bool = False):
             except Exception:
                 pass
 
+    # >>> ADD: headers nuevos en placement_log
     with outlog_path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["file", "page", "strategy", "x", "y", "w", "h", "rotation"])
+        placement_headers = [
+            "file","page","strategy","x","y","w","h","rotation",
+            "rule_name","rule_match","anchor_id","anchor_regex","anchor_occurrence"
+        ]
+        w = csv.DictWriter(f, fieldnames=placement_headers)
         w.writeheader()
         w.writerows(placement_rows)
+    # >>> END ADD
 
     if error_rows:
         with error_log_path.open("w", newline="", encoding="utf-8") as ef:
